@@ -1,0 +1,118 @@
+(function () {
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fd = d => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const login = $('#login'), dash = $('#dash'), pane = $('#pane');
+  let tab = 'overview';
+
+  async function gate(s) {
+    const ok = s && s.user && (s.user.email || '').toLowerCase() === ADMIN_EMAIL;
+    if (s && !ok) await sb.auth.signOut();
+    login.hidden = !!ok; dash.hidden = !ok;
+    if (ok) show(tab);
+  }
+  async function init() {
+    if (!sb) { $('#le').textContent = 'Supabase could not load. Check your internet connection.'; return; }
+    const { data } = await sb.auth.getSession(); gate(data.session);
+  }
+  $('#lf').onsubmit = async e => {
+    e.preventDefault(); $('#le').textContent = '';
+    const { data, error } = await sb.auth.signInWithPassword({ email: $('#e').value.trim(), password: $('#p').value });
+    if (error) { $('#le').textContent = error.message; return; }
+    if ((data.user.email || '').toLowerCase() !== ADMIN_EMAIL) { await sb.auth.signOut(); $('#le').textContent = 'This account is not an admin.'; return; }
+    gate(data.session);
+  };
+  $('#lo').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
+
+  function show(t) {
+    tab = t;
+    document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === t));
+    pane.innerHTML = '<p class="mut">Loading…</p>';
+    ({ overview, props, blog, enq })[t]().catch(e => { pane.innerHTML = `<p class="err">${esc(e.message)}. Have you run supabase.sql in the Supabase SQL Editor?</p>`; });
+  }
+  const tally = (a, f) => { const m = {}; a.forEach(x => { const k = f(x); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const tbl = (t, rows, h) => `<section class="ad-card"><h3>${t}</h3>${rows.length ? `<div class="ad-scroll"><table><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="mut">No data yet.</p>'}</section>`;
+
+  async function overview() {
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const [{ data: ev, error }, { data: pr }, { data: po }, { count: ec }] = await Promise.all([
+      sb.from('events').select('type,path,label,item_type,item_id,session_id,referrer,device,created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(20000),
+      sb.from('properties').select('id,title'), sb.from('posts').select('id,title'),
+      sb.from('enquiries').select('*', { count: 'exact', head: true })]);
+    if (error) throw error;
+    const pv = ev.filter(e => e.type === 'pageview'), ck = ev.filter(e => e.type === 'click');
+    const vis = new Set(pv.map(e => e.session_id)).size;
+    const today = new Date().toDateString(), tv = new Set(pv.filter(e => new Date(e.created_at).toDateString() === today).map(e => e.session_id)).size;
+    const days = [...Array(14)].map((_, i) => { const d = new Date(Date.now() - (13 - i) * 864e5); return [d.toDateString(), d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), 0]; });
+    pv.forEach(e => { const d = days.find(x => x[0] === new Date(e.created_at).toDateString()); if (d) d[2]++; });
+    const mx = Math.max(1, ...days.map(d => d[2]));
+    const name = (list, id) => (list.find(x => x.id === id) || {}).title || id;
+    const rank = (type, list) => {
+      const m = {};
+      ev.filter(e => e.item_type === type).forEach(e => { const r = m[e.item_id] = m[e.item_id] || [0, 0]; if (e.type === 'item_view') r[0]++; else if (e.type === 'click') r[1]++; });
+      return Object.entries(m).sort((a, b) => (b[1][0] + b[1][1]) - (a[1][0] + a[1][1])).slice(0, 10).map(([id, r], i) => [i + 1, name(list || [], id), r[0], r[1]]);
+    };
+    pane.innerHTML = `<div class="ad-stats"><div><b>${pv.length}</b><span>Page views, 30 days</span></div><div><b>${vis}</b><span>Visitors, 30 days</span></div><div><b>${tv}</b><span>Visitors today</span></div><div><b>${ck.length}</b><span>Clicks, 30 days</span></div><div><b>${ec || 0}</b><span>Enquiries, all time</span></div></div>
+    <section class="ad-card"><h3>Page views, last 14 days</h3><div class="ad-bars">${days.map(d => `<div title="${d[1]}: ${d[2]} views"><i style="height:${Math.round(d[2] / mx * 100)}%"></i><span>${d[1].split(' ')[0]}</span></div>`).join('')}</div></section>
+    <div class="ad-two">${tbl('Page ranking', tally(pv, e => e.path).slice(0, 10).map(([k, v], i) => [i + 1, k, v]), ['#', 'Page', 'Views'])}${tbl('Property ranking', rank('property', pr), ['#', 'Property', 'Views', 'Clicks'])}
+    ${tbl('Blog ranking', rank('post', po), ['#', 'Article', 'Views', 'Clicks'])}${tbl('Most clicked', tally(ck, e => e.label).slice(0, 10), ['Button or link', 'Clicks'])}
+    ${tbl('Devices', tally(pv, e => e.device), ['Device', 'Views'])}${tbl('Traffic sources', tally(pv, e => e.referrer), ['Source', 'Views'])}</div>`;
+  }
+
+  async function up(file, folder) {
+    const n = folder + '/' + Date.now() + '-' + file.name.replace(/[^a-z0-9.]+/gi, '-');
+    const { error } = await sb.storage.from('media').upload(n, file); if (error) throw error;
+    return sb.storage.from('media').getPublicUrl(n).data.publicUrl;
+  }
+  const btn = (a, id, t) => `<button class="ad-b" data-a="${a}" data-id="${id}">${t}</button>`;
+  const wire = (fn) => pane.querySelectorAll('[data-a]').forEach(b => b.onclick = () => fn(b.dataset.a, b.dataset.id, b));
+
+  async function props() {
+    const { data, error } = await sb.from('properties').select('*').order('created_at', { ascending: false }); if (error) throw error;
+    pane.innerHTML = `<section class="ad-card"><h3>Add a property</h3><form id="pf" class="ad-form"><label>Title<input name="title" required></label><label>Location<input name="location" required></label><label>Price (as shown, e.g. ₦120,000,000)<input name="price" required></label><label>Status<select name="status"><option>For sale</option><option>For lease</option></select></label><label>Bedrooms<input name="bedrooms" type="number" min="0"></label><label>Bathrooms<input name="bathrooms" type="number" min="0"></label><label class="w">Description<textarea name="description" rows="4"></textarea></label><label class="w">Photo<input name="image" type="file" accept="image/*" required></label><label class="chk"><input name="featured" type="checkbox"> Featured on home page</label><label class="chk"><input name="published" type="checkbox" checked> Published</label><button class="btn" type="submit">Save property</button><p class="fs" role="status"></p></form></section>
+    <section class="ad-card"><h3>All properties (${data.length})</h3><div class="ad-scroll"><table><thead><tr><th>Property</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody>${data.map(p => `<tr><td>${esc(p.title)}<br><span class="mut">${esc(p.location)}</span></td><td>${esc(p.price)}</td><td>${p.published ? 'Published' : 'Hidden'}${p.featured ? ', featured' : ''}</td><td>${btn('pub', p.id, p.published ? 'Hide' : 'Publish')} ${btn('feat', p.id, p.featured ? 'Unfeature' : 'Feature')} ${btn('del', p.id, 'Delete')}</td></tr>`).join('')}</tbody></table></div></section>`;
+    $('#pf').onsubmit = async e => {
+      e.preventDefault(); const f = e.target, s = f.querySelector('.fs'); s.textContent = 'Uploading…';
+      try {
+        const image_url = await up(f.image.files[0], 'properties');
+        const { error } = await sb.from('properties').insert({ title: f.title.value, location: f.location.value, price: f.price.value, status: f.status.value, bedrooms: f.bedrooms.value || null, bathrooms: f.bathrooms.value || null, description: f.description.value, image_url, featured: f.featured.checked, published: f.published.checked });
+        if (error) throw error; show('props');
+      } catch (er) { s.textContent = er.message; s.className = 'fs err'; }
+    };
+    wire(async (a, id) => {
+      const p = data.find(x => x.id === id);
+      if (a === 'del') { if (!confirm('Delete this property?')) return; await sb.from('properties').delete().eq('id', id); }
+      else await sb.from('properties').update(a === 'pub' ? { published: !p.published } : { featured: !p.featured }).eq('id', id);
+      show('props');
+    });
+  }
+
+  async function blog() {
+    const { data, error } = await sb.from('posts').select('*').order('created_at', { ascending: false }); if (error) throw error;
+    pane.innerHTML = `<section class="ad-card"><h3>Write an article</h3><form id="bf" class="ad-form"><label class="w">Title<input name="title" required></label><label class="w">Short summary (shown on the blog page)<textarea name="excerpt" rows="2" required></textarea></label><label class="w">Article (leave a blank line between paragraphs)<textarea name="content" rows="10" required></textarea></label><label class="w">Cover photo<input name="cover" type="file" accept="image/*"></label><label class="chk"><input name="published" type="checkbox" checked> Published</label><button class="btn" type="submit">Save article</button><p class="fs" role="status"></p></form></section>
+    <section class="ad-card"><h3>All articles (${data.length})</h3><div class="ad-scroll"><table><thead><tr><th>Title</th><th>Date</th><th>Status</th><th>Actions</th></tr></thead><tbody>${data.map(p => `<tr><td>${esc(p.title)}</td><td>${fd(p.created_at)}</td><td>${p.published ? 'Published' : 'Draft'}</td><td>${btn('pub', p.id, p.published ? 'Unpublish' : 'Publish')} ${btn('del', p.id, 'Delete')}</td></tr>`).join('')}</tbody></table></div></section>`;
+    $('#bf').onsubmit = async e => {
+      e.preventDefault(); const f = e.target, s = f.querySelector('.fs'); s.textContent = 'Saving…';
+      try {
+        const cover_url = f.cover.files[0] ? await up(f.cover.files[0], 'blog') : null;
+        const slug = f.title.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) + '-' + Math.random().toString(36).slice(2, 6);
+        const { error } = await sb.from('posts').insert({ title: f.title.value, slug, excerpt: f.excerpt.value, content: f.content.value, cover_url, published: f.published.checked });
+        if (error) throw error; show('blog');
+      } catch (er) { s.textContent = er.message; s.className = 'fs err'; }
+    };
+    wire(async (a, id) => {
+      const p = data.find(x => x.id === id);
+      if (a === 'del') { if (!confirm('Delete this article?')) return; await sb.from('posts').delete().eq('id', id); }
+      else await sb.from('posts').update({ published: !p.published }).eq('id', id);
+      show('blog');
+    });
+  }
+
+  async function enq() {
+    const { data, error } = await sb.from('enquiries').select('*').order('created_at', { ascending: false }).limit(200); if (error) throw error;
+    pane.innerHTML = `<section class="ad-card"><h3>Enquiries (${data.length})</h3>${data.length ? data.map(q => `<div class="ad-enq"><div><b>${esc(q.name)}</b> <span class="mut">${fd(q.created_at)}</span><br>${esc(q.interest || '')}<br><a href="tel:${esc(q.phone)}">${esc(q.phone)}</a> · <a href="mailto:${esc(q.email)}">${esc(q.email)}</a><p>${esc(q.message).replace(/\n/g, '<br>')}</p></div>${btn('done', q.id, q.handled ? 'Mark as new' : 'Mark as handled')}</div>`).join('') : '<p class="mut">No enquiries yet.</p>'}</section>`;
+    wire(async (a, id) => { const q = data.find(x => x.id === id); await sb.from('enquiries').update({ handled: !q.handled }).eq('id', id); show('enq'); });
+  }
+  init();
+})();
