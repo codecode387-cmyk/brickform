@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin | Brickform Nigeria Limited</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Public+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<form id="login" class="ad-login"><img src="images/logo.jpg" alt="Brickform" style="height:48px"><h2 style="font-size:1.6rem">Admin sign in</h2><label>Email<input id="e" type="email" required autocomplete="username"></label><label>Password<input id="p" type="password" required autocomplete="current-password"></label><button class="btn" type="submit">Sign in</button><p class="fs err" id="le" role="alert"></p></form>
+<div id="dash" hidden><div class="ad-top"><img src="images/logo.jpg" alt="Brickform"><b>Admin dashboard</b><button class="btn line" id="lo" type="button">Log out</button></div>
+<div class="wrap"><div class="ad-tabs"><button data-tab="overview" aria-pressed="true">Overview</button><button data-tab="props" aria-pressed="false">Properties</button><button data-tab="blog" aria-pressed="false">Blog</button><button data-tab="enq" aria-pressed="false">Enquiries</button></div><div id="pane"></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>
