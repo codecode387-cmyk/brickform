@@ -2,6 +2,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fd = d => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const isAdm = e => ADMIN_EMAILS.includes((e || '').toLowerCase());
   const login = $('#login'), dash = $('#dash'), pane = $('#pane');
   let tab = 'overview';
 
@@ -14,7 +15,7 @@
     return m;
   };
   async function gate(s) {
-    const ok = s && s.user && (s.user.email || '').toLowerCase() === ADMIN_EMAIL;
+    const ok = s && s.user && isAdm(s.user.email);
     if (s && !ok) await sb.auth.signOut();
     login.hidden = !!ok; dash.hidden = !ok;
     if (ok) show(tab);
@@ -36,7 +37,7 @@
     try {
       const { data, error } = await sb.auth.signInWithPassword({ email: $('#e').value.trim(), password: $('#p').value });
       if (error) { $('#le').textContent = hint(error); return; }
-      if ((data.user.email || '').toLowerCase() !== ADMIN_EMAIL) { await sb.auth.signOut(); $('#le').textContent = 'This account is not an admin.'; return; }
+      if (!isAdm(data.user.email)) { await sb.auth.signOut(); $('#le').textContent = 'This account is not an admin.'; return; }
       $('#le').textContent = ''; gate(data.session);
     } catch (er) { $('#le').textContent = 'Sign in failed: ' + hint(er); }
   };
