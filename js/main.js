@@ -53,7 +53,7 @@
     if (!p) { box.innerHTML = empty('This property could not be found. <a class="lnk" href="properties.html">See all properties</a>'); return; }
     document.title = p.title + ' | Brickform Nigeria Limited';
     track('item_view', p.title, { type: 'property', id: p.id });
-    box.innerHTML = `<div class="two" style="align-items:start"><img src="${esc(p.image_url)}" alt="${esc(p.title)}"><div><span class="tag${p.status === 'For sale' ? ' on' : ''}">${esc(p.status)}</span><h1 style="font-size:clamp(2rem,4vw,3rem);margin:12px 0">${esc(p.title)}</h1><p class="mut">${esc(p.location)}</p><div class="price" style="font-size:1.9rem;margin:14px 0">${esc(p.price)}</div><p class="mut">${p.bedrooms ? esc(p.bedrooms) + ' bedrooms' : ''}${p.bathrooms ? ' · ' + esc(p.bathrooms) + ' bathrooms' : ''}</p><p style="margin-top:16px">${esc(p.description).replace(/\n/g, '<br>')}</p><div class="btns" style="margin-top:26px"><a class="btn" href="contact.html?subject=${encodeURIComponent('Enquiry: ' + p.title + ', ' + p.location)}">Enquire about this property</a><a class="btn line" href="properties.html">All properties</a></div></div></div>`;
+    box.innerHTML = `<div class="two" style="align-items:start"><img src="${esc(p.image_url)}" alt="${esc(p.title)}"><div><span class="tag${p.status === 'For sale' ? ' on' : ''}">${esc(p.status)}</span><h1 style="font-size:clamp(1.6rem,4vw,3rem);margin:12px 0">${esc(p.title)}</h1><p class="mut">${esc(p.location)}</p><div class="price" style="font-size:1.9rem;margin:14px 0">${esc(p.price)}</div><p class="mut">${p.bedrooms ? esc(p.bedrooms) + ' bedrooms' : ''}${p.bathrooms ? ' · ' + esc(p.bathrooms) + ' bathrooms' : ''}</p><p style="margin-top:16px">${esc(p.description).replace(/\n/g, '<br>')}</p><div class="btns" style="margin-top:26px"><a class="btn" href="contact.html?subject=${encodeURIComponent('Enquiry: ' + p.title + ', ' + p.location)}">Enquire about this property</a><a class="btn line" href="properties.html">All properties</a></div></div></div>`;
   }
   async function blog() {
     const l = $('#bl'); if (!l) return;
@@ -66,7 +66,7 @@
     if (!p) { box.innerHTML = empty('This article could not be found. <a class="lnk" href="blog.html">Back to the blog</a>'); return; }
     document.title = p.title + ' | Brickform Nigeria Limited';
     track('item_view', p.title, { type: 'post', id: p.id });
-    box.innerHTML = `<p class="mut">${date(p.created_at)}</p><h1 style="font-size:clamp(2rem,4.5vw,3.2rem);margin:10px 0 24px">${esc(p.title)}</h1>${p.cover_url ? `<img src="${esc(p.cover_url)}" alt="" style="border-radius:10px;margin-bottom:28px;width:100%">` : ''}<div class="prose">${esc(p.content).split(/\n\n+/).map(x => '<p>' + x.replace(/\n/g, '<br>') + '</p>').join('')}</div><a class="lnk" href="blog.html">Back to the blog</a>`;
+    box.innerHTML = `<p class="mut">${date(p.created_at)}</p><h1 style="font-size:clamp(1.6rem,4.5vw,3.2rem);margin:10px 0 24px">${esc(p.title)}</h1>${p.cover_url ? `<img src="${esc(p.cover_url)}" alt="" style="border-radius:10px;margin-bottom:28px;width:100%">` : ''}<div class="prose">${esc(p.content).split(/\n\n+/).map(x => '<p>' + x.replace(/\n/g, '<br>') + '</p>').join('')}</div><a class="lnk" href="blog.html">Back to the blog</a>`;
   }
 
   // Enquiry forms
@@ -89,5 +89,21 @@
   const ps = $('#ps');
   if (ps) ps.oninput = () => { const q = ps.value.toLowerCase(); document.querySelectorAll('.prj').forEach(r => r.hidden = !r.textContent.toLowerCase().includes(q)); };
 
-  props(); detail(); blog(); post();
+  // Scroll animations and hero video
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const hv = $('.hv'); if (hv) { if (still) hv.pause(); else hv.play().catch(() => {}); }
+  const io = !still && 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(en => {
+    if (!en.isIntersecting) return; const el = en.target; io.unobserve(el); el.classList.add('in');
+    setTimeout(() => { el.classList.remove('rv', 'in'); el.style.removeProperty('--d'); }, 1300);
+  }), { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }) : null;
+  function reveal() {
+    if (!io) return;
+    document.querySelectorAll('main h2, main .sec-h, .card, .vc, .wi, .wimg, .two > *, .list > div, a.row, .prj, .legal > *, .marq').forEach(el => {
+      if (el.dataset.rv) return; el.dataset.rv = 1;
+      const i = [...el.parentElement.children].indexOf(el); el.style.setProperty('--d', Math.min(i, 5) * 0.08 + 's');
+      el.classList.add('rv'); io.observe(el);
+    });
+  }
+  reveal();
+  Promise.all([props(), detail(), blog(), post()]).then(reveal);
 })();
