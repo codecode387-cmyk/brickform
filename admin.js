@@ -5,6 +5,14 @@
   const login = $('#login'), dash = $('#dash'), pane = $('#pane');
   let tab = 'overview';
 
+  const hint = er => {
+    const m = (er && er.message) || String(er);
+    if (/invalid login/i.test(m)) return m + '. The email or password is wrong. Reset the password in Supabase (SQL Editor), then try again.';
+    if (/confirm/i.test(m)) return m + '. In Supabase open Authentication > Users and confirm this user.';
+    if (/querying schema|500/i.test(m)) return m + '. Run the repair SQL in Supabase again.';
+    if (/api key|jwt/i.test(m)) return m + '. The Supabase key in js/data.js is not accepted.';
+    return m;
+  };
   async function gate(s) {
     const ok = s && s.user && (s.user.email || '').toLowerCase() === ADMIN_EMAIL;
     if (s && !ok) await sb.auth.signOut();
@@ -27,10 +35,10 @@
     e.preventDefault(); $('#le').textContent = 'Signing in…';
     try {
       const { data, error } = await sb.auth.signInWithPassword({ email: $('#e').value.trim(), password: $('#p').value });
-      if (error) { $('#le').textContent = error.message; return; }
+      if (error) { $('#le').textContent = hint(error); return; }
       if ((data.user.email || '').toLowerCase() !== ADMIN_EMAIL) { await sb.auth.signOut(); $('#le').textContent = 'This account is not an admin.'; return; }
       $('#le').textContent = ''; gate(data.session);
-    } catch (er) { $('#le').textContent = 'Sign in failed: ' + er.message; }
+    } catch (er) { $('#le').textContent = 'Sign in failed: ' + hint(er); }
   };
   $('#lo').onclick = async () => { await sb.auth.signOut(); location.reload(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
