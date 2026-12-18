@@ -15,7 +15,7 @@
     if (!sb) { $('#le').textContent = 'Supabase could not load. Check your internet connection.'; return; }
     const { data } = await sb.auth.getSession(); gate(data.session);
   }
-  $('#lf').onsubmit = async e => {
+  login.onsubmit = async e => {
     e.preventDefault(); $('#le').textContent = '';
     const { data, error } = await sb.auth.signInWithPassword({ email: $('#e').value.trim(), password: $('#p').value });
     if (error) { $('#le').textContent = error.message; return; }
