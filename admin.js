@@ -11,16 +11,26 @@
     login.hidden = !!ok; dash.hidden = !ok;
     if (ok) show(tab);
   }
+  async function check() {
+    const el = document.createElement('p'); el.className = 'note'; login.appendChild(el);
+    try {
+      const r = await fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_KEY } });
+      el.textContent = r.ok ? 'Connection to Supabase: OK' : 'Connection problem (' + r.status + '): ' + (await r.text()).slice(0, 140);
+    } catch (er) { el.textContent = 'Cannot reach Supabase: ' + er.message; }
+  }
   async function init() {
+    check();
     if (!sb) { $('#le').textContent = 'Supabase could not load. Check your internet connection.'; return; }
     const { data } = await sb.auth.getSession(); gate(data.session);
   }
   login.onsubmit = async e => {
-    e.preventDefault(); $('#le').textContent = '';
-    const { data, error } = await sb.auth.signInWithPassword({ email: $('#e').value.trim(), password: $('#p').value });
-    if (error) { $('#le').textContent = error.message; return; }
-    if ((data.user.email || '').toLowerCase() !== ADMIN_EMAIL) { await sb.auth.signOut(); $('#le').textContent = 'This account is not an admin.'; return; }
-    gate(data.session);
+    e.preventDefault(); $('#le').textContent = 'Signing in…';
+    try {
+      const { data, error } = await sb.auth.signInWithPassword({ email: $('#e').value.trim(), password: $('#p').value });
+      if (error) { $('#le').textContent = error.message; return; }
+      if ((data.user.email || '').toLowerCase() !== ADMIN_EMAIL) { await sb.auth.signOut(); $('#le').textContent = 'This account is not an admin.'; return; }
+      $('#le').textContent = ''; gate(data.session);
+    } catch (er) { $('#le').textContent = 'Sign in failed: ' + er.message; }
   };
   $('#lo').onclick = async () => { await sb.auth.signOut(); location.reload(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
