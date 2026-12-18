@@ -29,20 +29,31 @@
   });
 
   // Property cards
-  const card = p => `<article class="card"><img src="${esc(p.image_url || 'images/house-1.jpg')}" alt="${esc(p.title)}, ${esc(p.location)}" loading="lazy"><div class="b"><span class="tag${p.status === 'For sale' ? ' on' : ''}">${esc(p.status)}</span><h3>${esc(p.title)}</h3><p class="mut">${esc(p.location)}${p.bedrooms ? ' · ' + esc(p.bedrooms) + ' bedrooms' : ''}</p><div class="price">${esc(p.price)}</div>${String(p.id).startsWith('s') ? '<span class="mut" style="font-size:.82rem">Sample listing</span>' : ''}<a class="btn" data-label="View Property: ${esc(p.title)}" data-item-type="property" data-item-id="${esc(p.id)}" href="property.html?id=${encodeURIComponent(p.id)}">View Property</a></div></article>`;
-  const empty = t => `<p class="mut">${t}</p>`;
+  const I = {
+    pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+    bed: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="1.6"/></svg>',
+    bath: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16v3a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM6 12V6a2 2 0 0 1 3.5-1.3M7 19l-1 2M17 19l1 2"/></svg>',
+    home: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V9l8-5 8 5v12zM10 21v-6h4v6"/></svg>'
+  };
+  const card = p => `<a class="pc" href="property.html?id=${encodeURIComponent(p.id)}" data-label="Property: ${esc(p.title)}" data-item-type="property" data-item-id="${esc(p.id)}"><div class="pimg"><img src="${esc(p.image_url || 'images/house-1.jpg')}" alt="${esc(p.title)}, ${esc(p.location)}" loading="lazy"><span class="pb${p.status === 'For sale' ? ' sale' : ''}">${esc(p.status)}</span>${p.property_type ? `<span class="pt">${esc(p.property_type)}</span>` : ''}<span class="pp">${esc(p.price)}</span></div><div class="pbd"><h3>${esc(p.title)}</h3><p class="pl">${I.pin}<span>${esc(p.location)}</span></p><div class="pm">${p.bedrooms != null ? `<span>${I.bed}${esc(p.bedrooms)}<i> bed</i></span>` : ''}${p.bathrooms != null ? `<span>${I.bath}${esc(p.bathrooms)}<i> bath</i></span>` : ''}<em>View →</em></div></div></a>`;
+  const empty = t => `<p class="mut" style="grid-column:1/-1">${t}</p>`;
 
   async function props() {
     const feat = $('#featured'), list = $('#pl');
-    if (feat) { const a = await getProperties({ limit: 3 }); feat.innerHTML = a.length ? a.map(card).join('') : empty('New properties are coming soon.'); }
+    if (feat) { const a = await getProperties({ limit: 6 }); feat.innerHTML = a.length ? a.map(card).join('') : empty('New properties are coming soon.'); }
     if (list) {
-      const all = await getProperties(); let f = 'All';
+      const all = await getProperties(); let st = 'All', ty = '', q = '';
+      const types = [...new Set(all.map(p => p.property_type).filter(Boolean))];
+      $('#ty').innerHTML = '<option value="">All types</option>' + types.map(t => `<option>${esc(t)}</option>`).join('');
       const go = () => {
-        $('#ch').innerHTML = ['All', 'For sale', 'For lease'].map(x => `<button aria-pressed="${x === f}">${x}</button>`).join('');
-        const s = all.filter(p => f === 'All' || p.status === f);
-        list.innerHTML = s.length ? s.map(card).join('') : empty('No properties to show yet.');
-        $('#ch').querySelectorAll('button').forEach(b => b.onclick = () => { f = b.textContent; go(); });
+        $('#ch').innerHTML = ['All', 'For sale', 'For lease'].map(x => `<button aria-pressed="${x === st}">${x}</button>`).join('');
+        const s = all.filter(p => (st === 'All' || p.status === st) && (!ty || p.property_type === ty) && (!q || (p.title + ' ' + p.location).toLowerCase().includes(q)));
+        $('#cnt').textContent = s.length + (s.length === 1 ? ' property' : ' properties');
+        list.innerHTML = s.length ? s.map(card).join('') : empty(all.length ? 'No properties match your search.' : 'No properties are listed yet. Please check back soon.');
+        $('#ch').querySelectorAll('button').forEach(b => b.onclick = () => { st = b.textContent; go(); });
       };
+      $('#ty').onchange = e => { ty = e.target.value; go(); };
+      $('#q').oninput = e => { q = e.target.value.trim().toLowerCase(); go(); };
       go();
     }
   }
@@ -50,10 +61,11 @@
     const box = $('#pd'); if (!box) return;
     const id = new URLSearchParams(location.search).get('id');
     const p = id && await getProperty(id);
-    if (!p) { box.innerHTML = empty('This property could not be found. <a class="lnk" href="properties.html">See all properties</a>'); return; }
+    if (!p) { box.innerHTML = '<p class="mut">This property could not be found. <a class="lnk" href="properties.html">See all properties</a></p>'; return; }
     document.title = p.title + ' | Brickform Nigeria Limited';
     track('item_view', p.title, { type: 'property', id: p.id });
-    box.innerHTML = `<div class="two" style="align-items:start"><img src="${esc(p.image_url)}" alt="${esc(p.title)}"><div><span class="tag${p.status === 'For sale' ? ' on' : ''}">${esc(p.status)}</span><h1 style="font-size:clamp(1.6rem,4vw,3rem);margin:12px 0">${esc(p.title)}</h1><p class="mut">${esc(p.location)}</p><div class="price" style="font-size:1.9rem;margin:14px 0">${esc(p.price)}</div><p class="mut">${p.bedrooms ? esc(p.bedrooms) + ' bedrooms' : ''}${p.bathrooms ? ' · ' + esc(p.bathrooms) + ' bathrooms' : ''}</p><p style="margin-top:16px">${esc(p.description).replace(/\n/g, '<br>')}</p><div class="btns" style="margin-top:26px"><a class="btn" href="contact.html?subject=${encodeURIComponent('Enquiry: ' + p.title + ', ' + p.location)}">Enquire about this property</a><a class="btn line" href="properties.html">All properties</a></div></div></div>`;
+    const sp = (ic, v, l) => v != null && v !== '' ? `<div>${ic}<b>${esc(v)}</b>${l}</div>` : '';
+    box.innerHTML = `<a class="lnk" style="margin:0 0 18px" href="properties.html">← All properties</a><div class="pdx"><div class="pdi"><img src="${esc(p.image_url)}" alt="${esc(p.title)}"><span class="pb${p.status === 'For sale' ? ' sale' : ''}">${esc(p.status)}</span></div><aside class="pdp"><span class="eyebrow">${esc(p.property_type || 'Property')}</span><h1>${esc(p.title)}</h1><p class="pl">${I.pin}<span>${esc(p.location)}</span></p><div class="pdprice">${esc(p.price)}</div><div class="specs">${sp(I.bed, p.bedrooms, 'Bedrooms')}${sp(I.bath, p.bathrooms, 'Bathrooms')}${sp(I.home, p.property_type, 'Type')}</div>${p.description ? `<p class="pdesc">${esc(p.description).replace(/\n/g, '<br>')}</p>` : ''}<div class="btns" style="margin-top:22px"><a class="btn" href="contact.html?subject=${encodeURIComponent('Enquiry: ' + p.title + ', ' + p.location)}">Enquire about this property</a><a class="btn line" href="tel:+2347069622570">Call us</a></div></aside></div>`;
   }
   async function blog() {
     const l = $('#bl'); if (!l) return;
@@ -98,7 +110,7 @@
   }), { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }) : null;
   function reveal() {
     if (!io) return;
-    document.querySelectorAll('main h2, main .sec-h, .card, .vc, .wi, .wimg, .two > *, .list > div, a.row, .prj, .legal > *, .marq').forEach(el => {
+    document.querySelectorAll('main h2, main .sec-h, .card, .pc, .vc, .wi, .wimg, .two > *, .list > div, a.row, .prj, .legal > *, .marq').forEach(el => {
       if (el.dataset.rv) return; el.dataset.rv = 1;
       const i = [...el.parentElement.children].indexOf(el); el.style.setProperty('--d', Math.min(i, 5) * 0.08 + 's');
       el.classList.add('rv'); io.observe(el);
