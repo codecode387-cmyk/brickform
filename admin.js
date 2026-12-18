@@ -68,41 +68,62 @@
   const btn = (a, id, t) => `<button class="ad-b" data-a="${a}" data-id="${id}">${t}</button>`;
   const wire = (fn) => pane.querySelectorAll('[data-a]').forEach(b => b.onclick = () => fn(b.dataset.a, b.dataset.id, b));
 
+  const TYPES = ['House', 'Duplex', 'Town house', 'Apartment', 'Bungalow', 'Land', 'Commercial'];
+  const top = id => document.getElementById(id).scrollIntoView({ behavior: 'smooth', block: 'start' });
+
   async function props() {
     const { data, error } = await sb.from('properties').select('*').order('created_at', { ascending: false }); if (error) throw error;
-    pane.innerHTML = `<section class="ad-card"><h3>Add a property</h3><form id="pf" class="ad-form"><label>Title<input name="title" required></label><label>Location<input name="location" required></label><label>Price (as shown, e.g. ₦120,000,000)<input name="price" required></label><label>Status<select name="status"><option>For sale</option><option>For lease</option></select></label><label>Bedrooms<input name="bedrooms" type="number" min="0"></label><label>Bathrooms<input name="bathrooms" type="number" min="0"></label><label class="w">Description<textarea name="description" rows="4"></textarea></label><label class="w">Photo<input name="image" type="file" accept="image/*" required></label><label class="chk"><input name="featured" type="checkbox"> Featured on home page</label><label class="chk"><input name="published" type="checkbox" checked> Published</label><button class="btn" type="submit">Save property</button><p class="fs" role="status"></p></form></section>
-    <section class="ad-card"><h3>All properties (${data.length})</h3><div class="ad-scroll"><table><thead><tr><th>Property</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead><tbody>${data.map(p => `<tr><td>${esc(p.title)}<br><span class="mut">${esc(p.location)}</span></td><td>${esc(p.price)}</td><td>${p.published ? 'Published' : 'Hidden'}${p.featured ? ', featured' : ''}</td><td>${btn('pub', p.id, p.published ? 'Hide' : 'Publish')} ${btn('feat', p.id, p.featured ? 'Unfeature' : 'Feature')} ${btn('del', p.id, 'Delete')}</td></tr>`).join('')}</tbody></table></div></section>`;
-    $('#pf').onsubmit = async e => {
-      e.preventDefault(); const f = e.target, s = f.querySelector('.fs'); s.textContent = 'Uploading…';
+    pane.innerHTML = `<section class="ad-card" id="pc1"><h3 id="ph">Add a property</h3><form id="pf" class="ad-form"><input type="hidden" name="rid"><label>Title<input name="title" required></label><label>Location<input name="location" required></label><label>Price (as shown, e.g. ₦120,000,000)<input name="price" required></label><label>Category<select name="status"><option>For sale</option><option>For lease</option></select></label><label>Property type<select name="property_type">${TYPES.map(t => `<option>${t}</option>`).join('')}</select></label><label>Bedrooms<input name="bedrooms" type="number" min="0"></label><label>Bathrooms<input name="bathrooms" type="number" min="0"></label><label class="w">Description<textarea name="description" rows="4"></textarea></label><label class="w">Photo <span class="mut" id="ph2">(required)</span><input name="image" type="file" accept="image/*" required></label><label class="chk"><input name="published" type="checkbox" checked> Published</label><button class="btn" type="submit" id="sb">Save property</button><button class="btn line" type="button" id="cx" hidden>Cancel edit</button><p class="fs" role="status"></p></form></section>
+    <section class="ad-card"><h3>All properties (${data.length})</h3><div class="ad-scroll"><table><thead><tr><th>Property</th><th>Price</th><th>Category</th><th>Status</th><th>Actions</th></tr></thead><tbody>${data.map(p => `<tr><td>${esc(p.title)}<br><span class="mut">${esc(p.location)}</span></td><td>${esc(p.price)}</td><td>${esc(p.status)}<br><span class="mut">${esc(p.property_type || '')}</span></td><td>${p.published ? 'Published' : 'Hidden'}</td><td>${btn('edit', p.id, 'Edit')} ${btn('pub', p.id, p.published ? 'Hide' : 'Publish')} ${btn('del', p.id, 'Delete')}</td></tr>`).join('')}</tbody></table></div></section>`;
+    const f = $('#pf'), F = f.elements;
+    const reset = () => { f.reset(); F.rid.value = ''; F.image.required = true; $('#ph').textContent = 'Add a property'; $('#ph2').textContent = '(required)'; $('#sb').textContent = 'Save property'; $('#cx').hidden = true; };
+    $('#cx').onclick = reset;
+    f.onsubmit = async e => {
+      e.preventDefault(); const s = f.querySelector('.fs'); s.className = 'fs'; s.textContent = 'Saving…';
       try {
-        const image_url = await up(f.image.files[0], 'properties');
-        const { error } = await sb.from('properties').insert({ title: f.title.value, location: f.location.value, price: f.price.value, status: f.status.value, bedrooms: f.bedrooms.value || null, bathrooms: f.bathrooms.value || null, description: f.description.value, image_url, featured: f.featured.checked, published: f.published.checked });
-        if (error) throw error; show('props');
+        const row = { title: F.title.value, location: F.location.value, price: F.price.value, status: F.status.value, property_type: F.property_type.value, bedrooms: F.bedrooms.value || null, bathrooms: F.bathrooms.value || null, description: F.description.value, published: F.published.checked };
+        if (F.image.files[0]) row.image_url = await up(F.image.files[0], 'properties');
+        const r = F.rid.value ? await sb.from('properties').update(row).eq('id', F.rid.value) : await sb.from('properties').insert(row);
+        if (r.error) throw r.error; show('props');
       } catch (er) { s.textContent = er.message; s.className = 'fs err'; }
     };
     wire(async (a, id) => {
       const p = data.find(x => x.id === id);
-      if (a === 'del') { if (!confirm('Delete this property?')) return; await sb.from('properties').delete().eq('id', id); }
-      else await sb.from('properties').update(a === 'pub' ? { published: !p.published } : { featured: !p.featured }).eq('id', id);
+      if (a === 'edit') {
+        F.rid.value = id; F.title.value = p.title; F.location.value = p.location; F.price.value = p.price; F.status.value = p.status; F.property_type.value = p.property_type || TYPES[0];
+        F.bedrooms.value = p.bedrooms ?? ''; F.bathrooms.value = p.bathrooms ?? ''; F.description.value = p.description || ''; F.published.checked = p.published; F.image.required = false;
+        $('#ph').textContent = 'Edit property'; $('#ph2').textContent = '(leave empty to keep the current photo)'; $('#sb').textContent = 'Update property'; $('#cx').hidden = false; top('pc1'); return;
+      }
+      if (a === 'del') { if (!confirm('Delete this property? It will also disappear from the website.')) return; await sb.from('properties').delete().eq('id', id); }
+      else await sb.from('properties').update({ published: !p.published }).eq('id', id);
       show('props');
     });
   }
 
   async function blog() {
     const { data, error } = await sb.from('posts').select('*').order('created_at', { ascending: false }); if (error) throw error;
-    pane.innerHTML = `<section class="ad-card"><h3>Write an article</h3><form id="bf" class="ad-form"><label class="w">Title<input name="title" required></label><label class="w">Short summary (shown on the blog page)<textarea name="excerpt" rows="2" required></textarea></label><label class="w">Article (leave a blank line between paragraphs)<textarea name="content" rows="10" required></textarea></label><label class="w">Cover photo<input name="cover" type="file" accept="image/*"></label><label class="chk"><input name="published" type="checkbox" checked> Published</label><button class="btn" type="submit">Save article</button><p class="fs" role="status"></p></form></section>
-    <section class="ad-card"><h3>All articles (${data.length})</h3><div class="ad-scroll"><table><thead><tr><th>Title</th><th>Date</th><th>Status</th><th>Actions</th></tr></thead><tbody>${data.map(p => `<tr><td>${esc(p.title)}</td><td>${fd(p.created_at)}</td><td>${p.published ? 'Published' : 'Draft'}</td><td>${btn('pub', p.id, p.published ? 'Unpublish' : 'Publish')} ${btn('del', p.id, 'Delete')}</td></tr>`).join('')}</tbody></table></div></section>`;
-    $('#bf').onsubmit = async e => {
-      e.preventDefault(); const f = e.target, s = f.querySelector('.fs'); s.textContent = 'Saving…';
+    pane.innerHTML = `<section class="ad-card" id="bc1"><h3 id="bh">Write an article</h3><form id="bf" class="ad-form"><input type="hidden" name="rid"><label class="w">Title<input name="title" required></label><label class="w">Short summary (shown on the blog page)<textarea name="excerpt" rows="2" required></textarea></label><label class="w">Article (leave a blank line between paragraphs)<textarea name="content" rows="10" required></textarea></label><label class="w">Cover photo <span class="mut" id="bh2">(optional)</span><input name="cover" type="file" accept="image/*"></label><label class="chk"><input name="published" type="checkbox" checked> Published</label><button class="btn" type="submit" id="bs">Save article</button><button class="btn line" type="button" id="bx" hidden>Cancel edit</button><p class="fs" role="status"></p></form></section>
+    <section class="ad-card"><h3>All articles (${data.length})</h3><div class="ad-scroll"><table><thead><tr><th>Title</th><th>Date</th><th>Status</th><th>Actions</th></tr></thead><tbody>${data.map(p => `<tr><td>${esc(p.title)}</td><td>${fd(p.created_at)}</td><td>${p.published ? 'Published' : 'Draft'}</td><td>${btn('edit', p.id, 'Edit')} ${btn('pub', p.id, p.published ? 'Unpublish' : 'Publish')} ${btn('del', p.id, 'Delete')}</td></tr>`).join('')}</tbody></table></div></section>`;
+    const f = $('#bf'), F = f.elements;
+    const reset = () => { f.reset(); F.rid.value = ''; $('#bh').textContent = 'Write an article'; $('#bh2').textContent = '(optional)'; $('#bs').textContent = 'Save article'; $('#bx').hidden = true; };
+    $('#bx').onclick = reset;
+    f.onsubmit = async e => {
+      e.preventDefault(); const s = f.querySelector('.fs'); s.className = 'fs'; s.textContent = 'Saving…';
       try {
-        const cover_url = f.cover.files[0] ? await up(f.cover.files[0], 'blog') : null;
-        const slug = f.title.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) + '-' + Math.random().toString(36).slice(2, 6);
-        const { error } = await sb.from('posts').insert({ title: f.title.value, slug, excerpt: f.excerpt.value, content: f.content.value, cover_url, published: f.published.checked });
-        if (error) throw error; show('blog');
+        const row = { title: F.title.value, excerpt: F.excerpt.value, content: F.content.value, published: F.published.checked };
+        if (F.cover.files[0]) row.cover_url = await up(F.cover.files[0], 'blog');
+        let r;
+        if (F.rid.value) r = await sb.from('posts').update(row).eq('id', F.rid.value);
+        else { row.slug = F.title.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) + '-' + Math.random().toString(36).slice(2, 6); r = await sb.from('posts').insert(row); }
+        if (r.error) throw r.error; show('blog');
       } catch (er) { s.textContent = er.message; s.className = 'fs err'; }
     };
     wire(async (a, id) => {
       const p = data.find(x => x.id === id);
+      if (a === 'edit') {
+        F.rid.value = id; F.title.value = p.title; F.excerpt.value = p.excerpt || ''; F.content.value = p.content; F.published.checked = p.published;
+        $('#bh').textContent = 'Edit article'; $('#bh2').textContent = '(leave empty to keep the current photo)'; $('#bs').textContent = 'Update article'; $('#bx').hidden = false; top('bc1'); return;
+      }
       if (a === 'del') { if (!confirm('Delete this article?')) return; await sb.from('posts').delete().eq('id', id); }
       else await sb.from('posts').update({ published: !p.published }).eq('id', id);
       show('blog');
