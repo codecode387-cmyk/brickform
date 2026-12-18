@@ -6,53 +6,115 @@
   const login = $('#login'), dash = $('#dash'), pane = $('#pane');
   let tab = 'overview';
 
-  const hint = er => {
-    const m = (er && er.message) || String(er);
-    if (/invalid login/i.test(m)) return m + '. The email or password is wrong. Reset the password in Supabase (SQL Editor), then try again.';
-    if (/confirm/i.test(m)) return m + '. In Supabase open Authentication > Users and confirm this user.';
-    if (/querying schema|500/i.test(m)) return m + '. Run the repair SQL in Supabase again.';
-    if (/api key|jwt/i.test(m)) return m + '. The Supabase key in js/data.js is not accepted.';
-    return m;
+  // Make the [hidden] attribute always win over display:grid / flex in the stylesheet
+  const fix = document.createElement('style');
+  fix.textContent = '[hidden]{display:none!important}';
+  document.head.appendChild(fix);
+
+  /* ---------- Error explanations ---------- */
+  const EXPLAIN = {
+    invalid_credentials: 'Wrong email or password. Supabase gives the same message for both, on purpose. Reset the password in Supabase: Authentication > Users > the user > Send password recovery, or set a new password.',
+    email_not_confirmed: 'This user exists but is not confirmed. In Supabase go to Authentication > Users and confirm the user.',
+    user_not_found: 'No user with this email exists in Supabase. Create it in Authentication > Users > Add user, with Auto Confirm ticked.',
+    user_banned: 'This user is banned in Supabase. Unban it in Authentication > Users.',
+    over_request_rate_limit: 'Too many attempts. Wait a few minutes and try again.',
+    over_email_send_rate_limit: 'Too many emails sent. Wait a few minutes and try again.',
+    unexpected_failure: 'Supabase auth crashed (500). This usually means the user was created with SQL and has NULL token columns. Run the repair SQL, or delete the user and recreate it from Authentication > Users > Add user.',
+    invalid_api_key: 'The Supabase key in js/data.js is not accepted. Copy the publishable key again from Project Settings > API.',
+    signup_disabled: 'Signups are disabled and this user does not exist.'
   };
+
+  const hint = er => {
+    const msg = (er && er.message) || String(er);
+    const status = er && er.status;
+    const code = er && er.code;
+    let why = EXPLAIN[code];
+    if (!why) {
+      if (/failed to fetch|networkerror|load failed/i.test(msg) || status === 0)
+        why = 'The browser could not reach Supabase. Check your internet, check that the project is not paused (supabase.com/dashboard), and check that SUPABASE_URL in data.js is correct.';
+      else if (/invalid login/i.test(msg)) why = EXPLAIN.invalid_credentials;
+      else if (/confirm/i.test(msg)) why = EXPLAIN.email_not_confirmed;
+      else if (/querying schema|500/i.test(msg) || status === 500) why = EXPLAIN.unexpected_failure;
+      else if (/api key|jwt/i.test(msg)) why = EXPLAIN.invalid_api_key;
+      else why = 'Unrecognised error. See the technical details below.';
+    }
+    return why + '\n\nTechnical details: ' + msg + (status ? ' | status ' + status : '') + (code ? ' | code ' + code : '');
+  };
+
+  const showErr = t => { const el = $('#le'); el.style.whiteSpace = 'pre-wrap'; el.textContent = t; };
+
+  /* ---------- Login ---------- */
   async function gate(s) {
     const ok = s && s.user && isAdm(s.user.email);
     if (s && !ok) await sb.auth.signOut();
     login.hidden = !!ok; dash.hidden = !ok;
     if (ok) show(tab);
   }
+
   async function check() {
     const el = document.createElement('p'); el.className = 'note'; login.appendChild(el);
+    const probs = [];
+    if (!SUPABASE_URL || !/^https:\/\/.+\.supabase\.co$/.test(SUPABASE_URL)) probs.push('SUPABASE_URL in data.js looks wrong.');
+    if (!SUPABASE_KEY) probs.push('SUPABASE_KEY in data.js is empty.');
+    if (!window.supabase) probs.push('The Supabase library did not load (check internet or ad blocker).');
     try {
       const r = await fetch(SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: SUPABASE_KEY } });
-      el.textContent = r.ok ? 'Connection to Supabase: OK' : 'Connection problem (' + r.status + '): ' + (await r.text()).slice(0, 140);
-    } catch (er) { el.textContent = 'Cannot reach Supabase: ' + er.message; }
+      if (r.ok) el.textContent = 'Connection to Supabase: OK' + (probs.length ? ' | ' + probs.join(' ') : '');
+      else {
+        const body = (await r.text()).slice(0, 200);
+        el.textContent = 'Supabase answered with ' + r.status + ': ' + body + (r.status === 401 || r.status === 403 ? ' The key is not accepted.' : '') + ' ' + probs.join(' ');
+      }
+    } catch (er) {
+      el.textContent = 'Cannot reach Supabase: ' + er.message + '. The project may be paused, the URL may be wrong, or you are offline. ' + probs.join(' ');
+    }
   }
+
   async function init() {
     check();
-    if (!sb) { $('#le').textContent = 'Supabase could not load. Check your internet connection.'; return; }
-    const { data } = await sb.auth.getSession(); gate(data.session);
-  }
-  login.onsubmit = async e => {
-    e.preventDefault(); $('#le').textContent = 'Signing in…';
+    if (!sb) { showErr('Supabase library did not load. Check your internet connection or disable ad blockers.'); return; }
     try {
-      const { data, error } = await sb.auth.signInWithPassword({ email: $('#e').value.trim(), password: $('#p').value });
-      if (error) { $('#le').textContent = hint(error); return; }
-      if (!isAdm(data.user.email)) { await sb.auth.signOut(); $('#le').textContent = 'This account is not an admin.'; return; }
-      $('#le').textContent = ''; gate(data.session);
-    } catch (er) { $('#le').textContent = 'Sign in failed: ' + hint(er); }
+      const { data, error } = await sb.auth.getSession();
+      if (error) { showErr(hint(error)); return; }
+      gate(data.session);
+    } catch (er) { showErr('Could not read the saved session.\n\n' + hint(er)); }
+  }
+
+  login.onsubmit = async e => {
+    e.preventDefault();
+    const email = $('#e').value.trim().toLowerCase(), password = $('#p').value;
+    if (!sb) return showErr('Supabase library did not load. Check your internet connection or disable ad blockers.');
+    if (!isAdm(email)) return showErr('This email is not in ADMIN_EMAILS in js/data.js, so it cannot sign in here.\nAllowed: ' + ADMIN_EMAILS.join(', '));
+    showErr('Signing in…');
+    try {
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return showErr(hint(error));
+      if (!isAdm(data.user.email)) { await sb.auth.signOut(); return showErr('Signed in, but this account is not an admin.'); }
+      showErr(''); gate(data.session);
+    } catch (er) { showErr('Sign in failed.\n\n' + hint(er)); }
   };
+
   $('#lo').onclick = async () => { await sb.auth.signOut(); location.reload(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
 
+  /* ---------- Tabs ---------- */
   function show(t) {
     tab = t;
     document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === t));
     pane.innerHTML = '<p class="mut">Loading…</p>';
-    ({ overview, props, blog, enq })[t]().catch(e => { pane.innerHTML = `<p class="err">${esc(e.message)}. Have you run supabase.sql in the Supabase SQL Editor?</p>`; });
+    ({ overview, props, blog, enq })[t]().catch(e => {
+      const c = e.code || '', m = e.message || String(e);
+      const why = c === '42P01' || /does not exist|schema cache/i.test(m) ? 'A table is missing. Run supabase.sql in the Supabase SQL Editor.'
+        : c === '42501' || /permission denied|row-level security/i.test(m) ? 'Row Level Security is blocking this admin. Check that the policies allow your admin emails.'
+        : /jwt/i.test(m) ? 'Your session expired. Log out and sign in again.'
+        : 'Unrecognised error.';
+      pane.innerHTML = `<p class="err" style="white-space:pre-wrap">${esc(why + '\n\nTechnical details: ' + m + (c ? ' | code ' + c : ''))}</p>`;
+    });
   }
+
   const tally = (a, f) => { const m = {}; a.forEach(x => { const k = f(x); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
   const tbl = (t, rows, h) => `<section class="ad-card"><h3>${t}</h3>${rows.length ? `<div class="ad-scroll"><table><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="mut">No data yet.</p>'}</section>`;
 
+  /* ---------- Overview ---------- */
   async function overview() {
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
     const [{ data: ev, error }, { data: pr }, { data: po }, { count: ec }] = await Promise.all([
@@ -79,6 +141,7 @@
     ${tbl('Devices', tally(pv, e => e.device), ['Device', 'Views'])}${tbl('Traffic sources', tally(pv, e => e.referrer), ['Source', 'Views'])}</div>`;
   }
 
+  /* ---------- Helpers ---------- */
   async function up(file, folder) {
     const n = folder + '/' + Date.now() + '-' + file.name.replace(/[^a-z0-9.]+/gi, '-');
     const { error } = await sb.storage.from('media').upload(n, file); if (error) throw error;
@@ -90,6 +153,7 @@
   const TYPES = ['House', 'Duplex', 'Town house', 'Apartment', 'Bungalow', 'Land', 'Commercial'];
   const top = id => document.getElementById(id).scrollIntoView({ behavior: 'smooth', block: 'start' });
 
+  /* ---------- Properties ---------- */
   async function props() {
     const { data, error } = await sb.from('properties').select('*').order('created_at', { ascending: false }); if (error) throw error;
     pane.innerHTML = `<section class="ad-card" id="pc1"><h3 id="ph">Add a property</h3><form id="pf" class="ad-form"><input type="hidden" name="rid"><label>Title<input name="title" required></label><label>Location<input name="location" required></label><label>Price (as shown, e.g. ₦120,000,000)<input name="price" required></label><label>Category<select name="status"><option>For sale</option><option>For lease</option></select></label><label>Property type<select name="property_type">${TYPES.map(t => `<option>${t}</option>`).join('')}</select></label><label>Bedrooms<input name="bedrooms" type="number" min="0"></label><label>Bathrooms<input name="bathrooms" type="number" min="0"></label><label class="w">Description<textarea name="description" rows="4"></textarea></label><label class="w">Photo <span class="mut" id="ph2">(required)</span><input name="image" type="file" accept="image/*" required></label><label class="chk"><input name="published" type="checkbox" checked> Published</label><button class="btn" type="submit" id="sb">Save property</button><button class="btn line" type="button" id="cx" hidden>Cancel edit</button><p class="fs" role="status"></p></form></section>
@@ -119,6 +183,7 @@
     });
   }
 
+  /* ---------- Blog ---------- */
   async function blog() {
     const { data, error } = await sb.from('posts').select('*').order('created_at', { ascending: false }); if (error) throw error;
     pane.innerHTML = `<section class="ad-card" id="bc1"><h3 id="bh">Write an article</h3><form id="bf" class="ad-form"><input type="hidden" name="rid"><label class="w">Title<input name="title" required></label><label class="w">Short summary (shown on the blog page)<textarea name="excerpt" rows="2" required></textarea></label><label class="w">Article (leave a blank line between paragraphs)<textarea name="content" rows="10" required></textarea></label><label class="w">Cover photo <span class="mut" id="bh2">(optional)</span><input name="cover" type="file" accept="image/*"></label><label class="chk"><input name="published" type="checkbox" checked> Published</label><button class="btn" type="submit" id="bs">Save article</button><button class="btn line" type="button" id="bx" hidden>Cancel edit</button><p class="fs" role="status"></p></form></section>
@@ -149,10 +214,12 @@
     });
   }
 
+  /* ---------- Enquiries ---------- */
   async function enq() {
     const { data, error } = await sb.from('enquiries').select('*').order('created_at', { ascending: false }).limit(200); if (error) throw error;
     pane.innerHTML = `<section class="ad-card"><h3>Enquiries (${data.length})</h3>${data.length ? data.map(q => `<div class="ad-enq"><div><b>${esc(q.name)}</b> <span class="mut">${fd(q.created_at)}</span><br>${esc(q.interest || '')}<br><a href="tel:${esc(q.phone)}">${esc(q.phone)}</a> · <a href="mailto:${esc(q.email)}">${esc(q.email)}</a><p>${esc(q.message).replace(/\n/g, '<br>')}</p></div>${btn('done', q.id, q.handled ? 'Mark as new' : 'Mark as handled')}</div>`).join('') : '<p class="mut">No enquiries yet.</p>'}</section>`;
     wire(async (a, id) => { const q = data.find(x => x.id === id); await sb.from('enquiries').update({ handled: !q.handled }).eq('id', id); show('enq'); });
   }
+
   init();
 })();
