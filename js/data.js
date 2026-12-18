@@ -1,7 +1,7 @@
 // ---- Brickform data layer (Supabase) ----
 const SUPABASE_URL = 'https://aysbeobsgmaglrywozhs.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__rRAHuSEtqDTtBoqZR6oMg_f92O4Nup';
-const ADMIN_EMAIL = 'dben61168@gmail.com';
+const ADMIN_EMAILS = ['dben61168@gmail.com', 'ikezuechi@gmail.com'];
 window.sb = (window.supabase && window.supabase.createClient) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
 async function getProperties(o = {}) {
